@@ -63,18 +63,12 @@ class NewsSpider(scrapy.Spider):
         img_url = None
 
         for candidate in image_candidates:
-            # srcset can contain multiple URLs with different resolutions
             candidate_url = candidate.split(",")[-1].strip().split()[0]
-
             if "th-i.thgim.com" in candidate_url:
                 img_url = candidate_url
                 break
 
         item["imgUrl"] = response.urljoin(img_url) if img_url else None
-
         item["image_urls"] = [item["imgUrl"]] if item["imgUrl"] else []
-
-        self.logger.info(f"IMAGE URL: {item['imgUrl']}")
-        self.logger.info(f"IMAGE URLS: {item['image_urls']}")
 
         yield item
