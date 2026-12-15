@@ -1,9 +1,9 @@
-# - __maintain total amount of money that bank has__
-
 from .account import Account
 from .login_logout import LoginLogout
 from .transaction import Transaction
+from .loan import Loan
 from . import Data
+from decimal import Decimal
 
 class Bank:
 
@@ -17,8 +17,18 @@ class Bank:
             print("Invalid account number. Please enter a valid integer.")
             return None
 
-    def open_account(self, name, password, balance=0):
+    def validate_amount(self,amount):
+        try:
+            return Decimal(amount)
+        except Exception:
+            print("Enter valid amount")
+            return None
 
+    def open_account(self, name, password, balance=0):
+        balance = self.validate_amount(balance)
+        if not balance:
+            return None
+        
         if balance < 0:
             print("Initial balance cannot be negative.")
             return None
@@ -36,7 +46,6 @@ class Bank:
 
         if account_number is None:
             return None
-
         if account_number in Data.accounts:
             return Data.accounts[account_number]
         print("Account not found.")
@@ -44,9 +53,6 @@ class Bank:
 
     def display_account_details(self):
         account = self.get_logged_in_account()
-
-        # account = self.find_account(account_number)
-
         if account:
             account.display_details()
 
@@ -70,9 +76,13 @@ class Bank:
         return account
 
     def deposit(self, amount):
+
         account = self.get_logged_in_account()
+        amount = self.validate_amount(amount)
 
         if account:
+            if not amount:
+                return
             if amount <= 0:
                 print("Deposit amount must be positive.")
                 return
@@ -87,9 +97,11 @@ class Bank:
     def withdraw(self, amount):
 
         account = self.get_logged_in_account()
-        # account = self.find_account(account_number)
 
+        amount = self.validate_amount(amount)
         if account:
+            if not amount:
+                return
             if amount <= 0:
                 print("Withdrawal amount must be positive.")
                 return
@@ -107,8 +119,9 @@ class Bank:
 
     def transfer(self, to_account_number, amount):
         from_account = self.get_logged_in_account()
+        amount = self.validate_amount(amount)
 
-        if self.validate_acc_num(to_account_number) is None:
+        if not amount:
             return
 
         to_account = self.find_account(to_account_number)
@@ -121,6 +134,8 @@ class Bank:
             return
 
         if from_account and to_account:
+            if not self.validate_amount(amount):
+                return
             if amount <= 0:
                 print("Transfer amount must be positive.")
                 return
@@ -157,17 +172,131 @@ class Bank:
         if account:
             if account.balance > 0:
                 print("Account cannot be closed. Please withdraw all funds before closing the account.")
-                return
+                return 0
+
+            loans = Data.loans.get(account.account_number, [])
+            for loan in loans:
+                if loan.status == 'active':
+                    print('Cannot close account.\nThere is an active loan, pay it first.')
+                    return 0
+
             account.status = "closed"
             print(f"Account {account.account_number} has been closed.")
-
             self.login_logout.logout()
+            return 1
 
     def display_bank_balance(self):
         print(f"Bank Balance: {Data.bank_balance}")
         return Data.bank_balance
 
-    
-            
-# print(f"Bank Balance: {Data.bank_balance}")
-# print(f"Account Details: {Data.accounts[10001].getdetails()}")
+    def apply_loan(self, amount, time):
+
+        account = self.get_logged_in_account()
+
+        if account is None:
+            return
+        
+        loans = Data.loans.get(account.account_number, [])
+        for loan in loans:
+            if loan.status == 'active':
+                print('There is an active loan, pay it first.')
+                return
+
+        amount = self.validate_amount(amount)
+        if not amount:
+            return
+        if amount <= 5000:
+            print("Loan amount must be non zero and positive")
+            return
+        if time <= 0:
+            print("Loan duration must be non zero and positive")
+            return
+        if amount > Data.bank_balance:
+            print("Bank doesn't have enough funds")
+            return
+
+
+        loan = Loan(account.account_number, amount, time)
+
+        # print("ttl loans: ",len(Data.loans[account.account_number]))
+
+        account.balance += amount
+        Data.bank_balance -= amount
+
+        Transaction.record(account.account_number, "loan credited", amount)
+
+        print("Loan approved successfully!")
+
+
+    def display_loans(self):
+
+        account = self.get_logged_in_account()
+
+        if account is None:
+            return
+        
+        loans = Data.loans.get(account.account_number,[])
+
+        if not loans:
+            print("No loans found")
+            return
+
+        for loan in loans:
+            print("id: ",loan.id)
+            print("loan_amount: ",loan.amount)
+            print("EMI: ",loan.emi)
+            print("remaining amount: ",loan.remaining_amount)
+            print("paid installments: ",loan.paid_installments)
+            print("---------------------------")
+
+    def pay_emi(self):
+        account = self.get_logged_in_account()
+        if account is None:
+            return
+
+        loans = Data.loans.get(account.account_number,[])
+
+        loan = None
+        
+        for l in reversed(loans):
+            if l.status == 'active':
+                loan = l
+                break
+        if loan is None:
+            print("Loan not found")
+            return
+        if loan.status != 'active':
+            print("Loan is closed")
+            return
+        
+        payment = min(loan.emi, loan.remaining_amount)
+
+        if account.balance < payment:
+            print("Insufficient balance to pay EMI.")
+            return
+
+        account.balance -= payment
+        Data.bank_balance += payment
+
+        loan.remaining_amount = round(
+            loan.remaining_amount - payment, 2
+        )
+
+        loan.paid_installments += 1
+
+        Transaction.record(
+            account.account_number,
+            "loan EMI payment",
+            payment
+        )
+
+        if loan.remaining_amount <= 0.01:
+            loan.remaining_amount = 0
+            loan.status = "closed"
+            print("Congratulations! Your loan is fully paid.")
+        else:
+            print("EMI paid successfully!")
+
+        print(f"Amount Paid: {payment}")
+        print(f"Remaining Amount: {loan.remaining_amount}")
+        print(f"Remaining Installments: {loan.time - loan.paid_installments}")

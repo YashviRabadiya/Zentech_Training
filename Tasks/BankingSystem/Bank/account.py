@@ -1,9 +1,4 @@
 
-# _Open account__
-# close account__
-# store account details__
-# auto-generate account number
-
 class Account:
 
     account_number = 10001
